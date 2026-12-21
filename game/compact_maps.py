@@ -29,10 +29,7 @@ def atlas(panel, q, chosen):
         frame = pg.Rect(r.x+5,r.y+5,r.w-10,r.h-caption-5)
         cover(ui.panorama(n),s.subsurface(frame),scale=pg.transform.smoothscale)
         if locked:
-            shade = pg.Surface(frame.size)
-            shade.fill(INK)
-            shade.set_alpha(135)
-            s.blit(shade,frame)
+            ui.dim_preview(s,frame,135)
         status = ("Here" if q.patrol.level==n else "Locked" if locked else
                   "Cleared" if cleared(q,n) else "Open")
         tag = pg.Rect(frame.x+4,frame.y+4,90,26)

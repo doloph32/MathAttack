@@ -2,6 +2,7 @@
 from functools import lru_cache
 
 import pygame as pg
+import hd
 
 from chapter_ui import GOLD, INK, LINE, MINT, MUTED, PANEL, PAPER, diamond, plate, veil
 from preferences import managed_display
@@ -39,7 +40,7 @@ def _shade(width, height, tall):
 
 def _home(panel, title):
     s, h = panel.surface, panel.h
-    s.blit(_shade(panel.w, h, panel.tall), (0, 0))
+    hd.title_shade(s,_shade(panel.w, h, panel.tall))
     if panel.tall:
         cx, width = panel.w // 2, 490
         step = min(110, h // 9 + 12)
@@ -148,7 +149,7 @@ def _options(panel, title):
         preview = pg.Rect(x, y + 2 * step, w, 2 * step - 7)
         sample = pg.Rect(0, 0, 240, round(240 * preview.h / w))
         sample.center = (329, 122)
-        title.prefs.scale(title.art.frame.subsurface(sample), preview.size, s.subsurface(preview))
+        hd.backdrop(s.subsurface(preview),title.art.frame.subsurface(sample),title.prefs.scale)
         pg.draw.rect(s, LINE, preview, 1)
     current = ROWS[title.tab][title.row][0]
     tip = HELP.get(current, "Choose an action to change its key. Shared keys swap places.")

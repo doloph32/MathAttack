@@ -1,19 +1,27 @@
 """Briarbell at dusk. Original pixel landscape for the title menu."""
 from math import cos, sin
+from functools import lru_cache
 from random import Random
 
 import pygame as pg
+import hd
 
 W, H, SHORE = 480, 270, 171
 INK = "#101328"
 
 
-def _halo(s, x, y, radius, rgb):
+# Once the landscape is built, every firefly uses the same small bloom.
+@lru_cache(maxsize=1)
+def _bloom(radius, rgb):
     bloom = pg.Surface((radius*2, radius*2))
     for r in range(radius, 0, -1):
         color = [round(c*(1-r/radius)**2) for c in rgb]
         pg.draw.circle(bloom, color, (radius, radius), r)
-    s.blit(bloom, (x-radius, y-radius), special_flags=pg.BLEND_RGB_ADD)
+    return bloom
+
+
+def _halo(s, x, y, radius, rgb):
+    s.blit(_bloom(radius, rgb), (x-radius, y-radius), special_flags=pg.BLEND_RGB_ADD)
 
 
 class TitleArt:
@@ -226,5 +234,5 @@ class TitleArt:
                 _halo(s,x,y,6,(96,56,15))
                 s.fill("#ffdc88",(x,y,1,1))
         if canvas is not None:
-            pg.transform.scale(s,canvas.get_size(),canvas)
+            hd.backdrop(canvas,s)
 

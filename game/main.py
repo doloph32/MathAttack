@@ -1,12 +1,15 @@
 """Briarbell and the Eight Realms. Run with Python and pygame-ce."""
 import asyncio
+from functools import lru_cache
 import math
 import random
+import time
 import pygame as pg
 import chapter_ui as ui
 import checkpoint
 import realms
 import preferences
+import hd
 import responsive
 import compact_title
 import compact_field
@@ -16,6 +19,7 @@ from title_menu import Title
 from chimes import Chimes, phrase
 import battle_art
 from travel import Travel
+from walking import WalkCycle
 from frostfall import Frostfall
 from patrol import Patrol, FOES, figure
 
@@ -34,12 +38,17 @@ def dot(s, color, x, y, radius):
     pg.draw.circle(s, color, (int(x), int(y)), radius)
 
 
-def glow(s, x, y, radius):
+@lru_cache(maxsize=8)
+def _light(radius):
     light = pg.Surface((radius*2, radius*2))
     for i in range(radius, 0, -1):
         v = int(95*(1-i/radius)**2)
         dot(light, (v, v*0.65, v*0.22), radius, radius, i)
-    s.blit(light, (x-radius, y-radius), special_flags=pg.BLEND_RGB_ADD)
+    return light
+
+
+def glow(s, x, y, radius):
+    s.blit(_light(radius), (x-radius, y-radius), special_flags=pg.BLEND_RGB_ADD)
 
 
 def landscape():
@@ -130,22 +139,6 @@ def landscape():
     return sky, s
 
 
-KNIGHT = [
-"      rrR   ",
-"    rrr RR  ",
-"   ####  R  ",
-"  #wwww#    ",
-" #wwwwaa#   ",
-" #waaaaa#   ",
-"##gggggg##  ",
-" #pppppp#   ",
-" #p#pp#p#   ",
-" #psppps#   ",
-"  #rrrr#    ",
-" r#baag#b#  ",
-"rR#baggg##  ",
-"  #bbbb#    ",
-"  ##  ##    "]
 BUNNY = [
 "  ##   ##  ",
 " #ww# #ww# ",
@@ -280,10 +273,14 @@ class Village:
         # Only the skyline needs transparency. Convert the road once so
         # scanline scaling writes directly into the browser's RGB surface.
         self.road = self.land.subsurface(0,145,WORLD,H-145).convert(self.frame)
-        self.sprites = {id(r):stamp(r) for r in [KNIGHT,CAT]+[a[2] for a in PEOPLE]}
+        self.cam = None
+        self.terrain = pg.Surface((W,H))
+        # Only the source offset changes as the camera pans.
+        self.rows = [(round(W/(1+y*.0026)),self.terrain.subsurface(0,145+y,W,1))
+                     for y in range(H-145)]
+        self.sprites = {id(CAT):stamp(CAT)}
         for i,(_,_,rows,*_) in enumerate(PEOPLE):
             self.sprites[id(rows)] = figure(i)
-        self.sprites[id(KNIGHT)] = figure(4)
         self.shade = pg.Surface((W,H))
         self.shadow = pg.Surface((34,9),pg.SRCALPHA)
         pg.draw.ellipse(self.shadow,(26,13,43,110),self.shadow.get_rect())
@@ -301,17 +298,22 @@ class Village:
         z = 1+(p[1]-145)*.0026
         return round(240+(p[0]-self.cam)*z),round(p[1]),z
 
-    def draw(self,q,t,moving,left):
-        s = self.frame
-        self.cam = max(242,min(WORLD-242,q.pos.x))
+    def draw_terrain(self):
+        s = self.terrain
         s.blit(self.sky,(-int((self.cam-242)*.42),0))
         s.blit(self.land,(240-round(self.cam),0),(0,0,WORLD,145))
         # Each scanline samples a narrower strip towards the viewer.
-        for y in range(145,H):
-            scale = 1+(y-145)*.0026
-            width = round(W/scale)
-            strip = self.road.subsurface(round(self.cam-width/2),y-145,width,1)
-            pg.transform.scale(strip,(W,1),s.subsurface(0,y,W,1))
+        for y,(width,row) in enumerate(self.rows):
+            strip = self.road.subsurface(round(self.cam-width/2),y,width,1)
+            pg.transform.scale(strip,(W,1),row)
+
+    def draw(self,q,t,actor):
+        cam = max(242,min(WORLD-242,q.pos.x))
+        if cam != self.cam:
+            self.cam = cam
+            self.draw_terrain()
+        s = self.frame
+        s.blit(self.terrain,(0,0))
         night = .5-.5*math.cos(t*.088)
         self.shade.fill((255-119*night,244-94*night,235-28*night))
         s.blit(self.shade,(0,0),special_flags=pg.BLEND_RGB_MULT)
@@ -322,7 +324,7 @@ class Village:
                 f = (t*.35+j*.2)%1
                 dot(s,"#eed1b8",a+263-self.cam+f*15,51-f*35,4-f*4)
         objects = [(p,i,rows) for i,(_,p,rows,*_) in enumerate(PEOPLE)]
-        objects += [(q.pos,5,KNIGHT),(q.cat,6,CAT)]
+        objects += [(q.pos,5,None),(q.cat,6,CAT)]
         for i in (0,1,3):
             objects.extend((p,i,None) for p in GROUPS[i] if i==3 or p not in q.items)
         objects.extend((foe[0],7+j,None) for j,foe in enumerate(FOES) if j not in q.patrol.defeated)
@@ -336,20 +338,18 @@ class Village:
                 s.blit(img,img.get_rect(midbottom=(x,y-3-int(math.sin(t*4)*3))))
                 box(s,"#ff7771",x-1,y-img.get_height()-17,3,6)
                 box(s,"#ff7771",x-1,y-img.get_height()-9,3,2)
+            elif i==5:
+                glow(s,x,y-14,38)
+                pin = actor.draw(s,x,y,.91*z)
+                if 1 in q.done:
+                    dot(s,"#ff6598",*pin,4)
+                    dot(s,"#fff186",*pin,2)
             elif rows:
-                hero = i==5
-                bob = int(abs(math.sin(t*12))*4) if hero and moving else int(math.sin(t*3+i))
+                bob = int(math.sin(t*3+i))
                 img = self.sprites[id(rows)]
-                if hero and left:
-                    img = pg.transform.flip(img,True,False)
                 img = pg.transform.scale_by(img,(2.24 if i==6 else .91)*z)
                 top = y-img.get_height()-bob
-                if hero:
-                    glow(s,x,y-14,38)
                 s.blit(img,(x-img.get_width()//2,top))
-                if hero and 1 in q.done:
-                    dot(s,"#ff6598",x-8,top+11,4)
-                    dot(s,"#fff186",x-8,top+11,2)
                 if i<4 and i not in q.done:
                     h = top-9+int(2*math.sin(t*4))
                     pg.draw.polygon(s,"#ffdf70" if q.missing(i) else "#74ffcf",[(x,h-5),(x+4,h),(x,h+5),(x-4,h)])
@@ -398,7 +398,8 @@ class Game:
         self.buttons = []
         self.hover = None
         self.village = Village()
-        self.journal = self.left = False
+        self.journal = False
+        self.walk = WalkCycle()
         self.ending = self.confirm = None
         self.t = 0
         self.running = True
@@ -430,7 +431,7 @@ class Game:
         self.q = loaded
         self.q.chimes = self.chimes
         self.q.prefs = self.prefs
-        self.left = False
+        self.walk = WalkCycle()
         self.auto = True
         self.error = None
         self.welcome()
@@ -521,7 +522,7 @@ class Game:
                         self.q.prefs = self.prefs
                         self.auto = True
                         self.error = None
-                        self.left = False
+                        self.walk = WalkCycle()
                         self.t = 0
                 else:
                     self.restore()
@@ -609,10 +610,19 @@ class Game:
         if self.paused:
             return
         q = self.q
-        if d.x:
-            self.left = d.x<0
+        field = q.field
+        # A room has its own coordinates. Read pos again after the update:
+        # the tile realms replace the vector when a step succeeds.
+        owner = q if field is q.travel and not q.travel.place else field
+        start = owner.pos.copy()
         found = len(q.items)
-        q.field.update(q,d,dt)
+        field.update(q,d,dt)
+        delta = owner.pos-start
+        foot = self.walk.advance(delta,dt)
+        if foot:
+            self.chimes.step(foot)
+            if field is q.frost:
+                field.footprint(delta,foot)
         if len(q.items)>found:
             self.chimes.play(76,81)
         self.t += dt
@@ -624,7 +634,17 @@ class Game:
 
         self.buttons.clear()
         self.atlas_columns = 2 if panel and panel.tall else 4
-        field = f.draw(q,t,moving,self.left) if p.level>1 else tr.draw(q,self.village,t,moving,self.left)
+        # These desktop views cover every pixel of the field.
+        if not panel and self.atlas:
+            ui.atlas(canvas,q,self.atlas,self.buttons)
+            self.highlight(canvas)
+            return
+        if not panel and not self.ending and not self.confirm and p.enemy is not None and p.page!="tasks":
+            p.overlay(canvas,self.buttons)
+            self.highlight(canvas)
+            return
+        actor = self.walk.pose(paused=not moving)
+        field = f.draw(q,t,actor) if p.level>1 else tr.draw(q,self.village,t,actor)
         if panel:
             panel.buttons = self.buttons
             if not self.paused:
@@ -638,10 +658,8 @@ class Game:
                     compact_encounters.draw(panel,self)
             self.highlight(canvas)
             return
-        self.prefs.scale(field,canvas.get_size(),canvas)
-        if self.atlas:
-            ui.atlas(canvas,q,self.atlas,self.buttons)
-        elif self.ending:
+        hd.backdrop(canvas,field,self.prefs.scale)
+        if self.ending:
             ui.ending(canvas,self.ending,pg.time.get_ticks()/1000,self.error,self.prefs.keys["L"],self.buttons)
         elif self.confirm:
             ui.confirmation(canvas,self.confirm,self.buttons)
@@ -711,11 +729,12 @@ class Application:
 
     def layout(self):
         self.display_size = self.screen.get_size()
-        size = responsive.canvas_size(self.display_size,self.touch)
+        self.browser = preferences.browser_size()
+        size = responsive.canvas_size(self.browser or self.display_size,self.touch)
         if not self.canvas or self.canvas.get_size()!=size:
             if self.canvas is not None:
                 self.cancel_gestures()
-            self.canvas = pg.Surface(size)
+            self.canvas = hd.Canvas(size) if self.browser else pg.Surface(size)
             self.panel = None if size==(1200,675) else responsive.Panel(self.canvas)
 
     def launch(self,action):
@@ -822,10 +841,11 @@ class Application:
         # pygame-ce resizes the display surface in place. Reflow at frame
         # boundaries so the first touch activates what was actually visible.
         browser = preferences.browser_size()
-        if browser and browser!=self.display_size:
-            # Pygbag adjusts the CSS size, but SDL needs the new aspect ratio too.
-            self.screen = pg.display.set_mode(browser)
-        if self.screen.get_size()!=self.display_size:
+        if browser:
+            pixels = preferences.browser_pixels(browser)
+            if pixels!=self.display_size:
+                self.screen = pg.display.set_mode(pixels)
+        if browser!=self.browser or self.screen.get_size()!=self.display_size:
             self.cancel_gestures()
             self.layout()
         elif self.touch and not self.panel and not self.title.drag:
@@ -842,8 +862,11 @@ class Application:
         else:
             d = self.stick.direction or self.prefs.movement(pg.key.get_pressed())
             self.game.update(d,dt)
-            self.game.draw(self.canvas,bool(d),self.panel,self.stick)
-        if self.screen.get_size()==self.canvas.get_size():
+            self.game.draw(self.canvas,self.game.walk.strength>0,self.panel,self.stick)
+        if self.browser:
+            if self.canvas.present(self.screen):
+                return
+        elif self.screen.get_size()==self.canvas.get_size():
             self.screen.blit(self.canvas,(0,0))
         else:
             self.screen.fill(DARK)
@@ -866,8 +889,18 @@ async def main():
     pg.display.set_caption("Briarbell   /   The Eight Realms")
     app = Application()
     clock = pg.time.Clock()
+    deadline = time.perf_counter()
     while app.running:
-        dt = min(.05,clock.tick(app.prefs.values["fps"])/1000)
+        fps = app.prefs.values["fps"]
+        if app.browser:
+            # Yield to Pygbag between frames instead of blocking the browser
+            # thread in SDL's frame limiter. Keep the selected frame rate.
+            now = time.perf_counter()
+            if now < deadline-.001:
+                await asyncio.sleep(0)
+                continue
+            deadline = max(now,deadline+1/fps)
+        dt = min(.05,clock.tick(0 if app.browser else fps)/1000)
         for e in pg.event.get():
             app.event(e)
             if not app.running:

@@ -134,17 +134,29 @@ def managed_display():
     return sys.platform=="emscripten" or mobile_display()
 
 
+def backing_size(css_size,ratio):
+    """Resolve CSS pixels to device pixels, limiting giant canvases to 4K area."""
+    w,h = css_size
+    scale = min(max(1,ratio), (3840*2160/(w*h))**.5)
+    return max(1,round(w*scale)),max(1,round(h*scale))
+
+
 def browser_size():
     if sys.platform=="emscripten":
         from platform import window
         return max(1,int(window.innerWidth)),max(1,int(window.innerHeight))
 
 
+def browser_pixels(size):
+    from platform import window
+    return backing_size(size,float(window.devicePixelRatio))
+
+
 def set_video(prefs):
     if sys.platform=="emscripten":
         # Pygbag owns the HTML canvas. SDL's resizable desktop window would
         # inherit the square dimensions of the loader's placeholder instead.
-        return pg.display.set_mode(browser_size())
+        return pg.display.set_mode(browser_pixels(browser_size()))
     sizes = available_sizes()
     v = prefs.values
     size = min(sizes,key=lambda s: abs(s[0]-v["width"]))

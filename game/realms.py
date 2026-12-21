@@ -274,7 +274,7 @@ class Realm:
                 path.insert(0,tuple(c))
         return path or [obj[2]]
 
-    def draw(self,q,t,moving,left):
+    def draw(self,q,t,actor):
         if self.frame is None:
             self.frame = pg.Surface((480,270))
         s = self.frame
@@ -320,9 +320,8 @@ class Realm:
                     image = pg.transform.scale_by(image,1.35)
                 s.blit(image,image.get_rect(midbottom=(x,y-round(3*math.sin(t*4)))))
             else:
-                bob = int(abs(math.sin(t*12))*3) if moving else 0
-                s.blit(pg.transform.flip(p.hero,left,False),(x-16,y-48-bob))
-                pg.draw.circle(s,self.color,(x-9,y-38-bob),3)
+                pin = actor.draw(s,x,y)
+                pg.draw.circle(s,self.color,pin,3)
         if self.timer:
             for j in range(24):
                 v = V((1-self.timer)*72,0).rotate(j*15)

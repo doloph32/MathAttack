@@ -4,6 +4,7 @@ from math import sin, cos, tau
 import random
 
 import pygame as pg
+import hd
 
 INK = "#111530"
 FROST = "#acf9ff"
@@ -176,7 +177,8 @@ def arena():
 
 @lru_cache(maxsize=12)
 def font(size, serif=False):
-    return pg.font.SysFont("georgia" if serif else "segoeui",size,True)
+    from chapter_ui import font as ui_font
+    return ui_font(size,"title" if serif else "bold")
 
 
 
@@ -332,12 +334,10 @@ def vista(level):
 
 
 def task_board(canvas,p,tasks,buttons):
-    shade = pg.Surface(canvas.get_size())
-    shade.fill("#0a1028")
-    shade.set_alpha(174)
-    canvas.blit(shade,(0,0))
+    from chapter_ui import text, veil
+    veil(canvas)
     def label(msg,x,y,size,color=IVORY,title=False):
-        canvas.blit(font(size,title).render(msg,True,color),(x,y))
+        text(canvas,msg,x,y,size,color,"title" if title else "bold")
     pg.draw.rect(canvas,NIGHT,(148,84,904,504),border_radius=17)
     pg.draw.rect(canvas,GOLD,(148,84,904,504),2,17)
     label("MATHS   /   VILLAGE REQUESTS",193,117,16,MINT)
@@ -362,10 +362,10 @@ def task_board(canvas,p,tasks,buttons):
     choices = [(194,"Enter","Submit"),(410,"Backspace","Edit")] if p.solved<len(tasks) else []
     for x,key,hint in choices+[(822,"Esc","Return")]:
         buttons.append((pg.Rect(x,518,185,48),key))
-        tile=font(16).render(key,True,NIGHT)
-        pg.draw.rect(canvas,GOLD,(x,525,tile.get_width()+22,32),border_radius=5)
-        canvas.blit(tile,(x+11,529))
-        label(hint,x+tile.get_width()+36,528,17)
+        width = font(16).size(key)[0]
+        pg.draw.rect(canvas,GOLD,(x,525,width+22,32),border_radius=5)
+        label(key,x+11,529,16,NIGHT)
+        label(hint,x+width+36,528,17)
 
 def battle_scene(p,density=1):
     """Animate the arena on its native grid, independently of the controls."""
@@ -413,11 +413,11 @@ def duel(canvas,p,buttons,density=1):
     elapsed = (pg.time.get_ticks()-p.last_hit)/1000
     _,name,total,_,_ = p.roster[p.enemy]
     threat_color = "#ff9c80" if p.heavy else GOLD
-    pg.transform.scale(scene,(1200,475),canvas.subsurface(0,0,1200,475))
+    hd.backdrop(canvas.subsurface(0,0,1200,475),scene)
 
     def text(msg,x,y,size=19,color=IVORY,serif=False,center=False):
-        art = font(size,serif).render(msg,True,color)
-        canvas.blit(art,(x-art.get_width()//2 if center else x,y))
+        from chapter_ui import text as ui_text
+        ui_text(canvas,msg,x,y,size,color,"title" if serif else "bold",center)
 
     def plate(x,y,w,h,color,edge):
         pg.draw.rect(canvas,color,(x,y,w,h),border_radius=10)

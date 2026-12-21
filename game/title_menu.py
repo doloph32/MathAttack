@@ -1,6 +1,7 @@
 """Briarbell title and options. Mouse and keyboard use the same actions."""
 import math
 import pygame as pg
+import hd
 from chapter_ui import text, font, diamond, plate, veil, INK, GOLD, MINT, PAPER, MUTED, LINE
 from chimes import Chimes
 from menu_music import MenuMusic
@@ -146,6 +147,7 @@ class Title:
         self.level = self.available = 0
         self.t = 0
         self.shade = pg.Surface((1200,675),pg.SRCALPHA)
+        self.options_shade = None
         for x in range(720):
             alpha = int(166*(1-(x/720)**2))
             self.shade.fill((8,11,33,alpha),(x,0,1,675))
@@ -336,10 +338,14 @@ class Title:
 
     def draw(self,s):
         self.art.draw(s,self.t,self.prefs.density)
-        s.blit(self.shade,(0,0))
         if self.page=="options":
+            if self.options_shade is None:
+                self.options_shade = self.shade.copy()
+                veil(self.options_shade)
+            hd.title_shade(s,self.options_shade)
             self.options(s)
             return
+        hd.title_shade(s,self.shade)
         bell(s,288,71)
         text(s,"Briarbell",291,98,87,INK,"title",True)
         text(s,"Briarbell",288,93,87,PAPER,"title",True)
@@ -370,7 +376,7 @@ class Title:
             text(s,self.preview,288,555,16,PAPER if self.can_resume else MUTED,"bold",True)
         guides(s,91,617,(("↑ ↓","Choose"),("Enter","Select"),("Click","Open")))
         if self.page=="confirm":
-            veil(s)
+            veil(s,over_ui=True)
             plate(s,239,166,722,343,GOLD)
             text(s,"Start a new adventure?",600,205,34,PAPER,"title",True)
             text(s,"Starting over will replace your saved game.",600,269,21,MUTED,"body",True)
@@ -380,9 +386,6 @@ class Title:
                 text(s,caption,r.centerx,r.y+12,21,GOLD if selected else PAPER,"bold",True)
 
     def options(self,s):
-        if self.tab==1:
-            sample = pg.transform.scale(s.subsurface(530,206,660,110),(306,51))
-        veil(s)
         plate(s,105,46,990,583,"#8b8174")
         text(s,"Options",145,64,35,PAPER,"title")
         guides(s,689,77,(("Tab","Switch category"),("Esc","Save & back")))
@@ -437,8 +440,8 @@ class Title:
                 text(s,str(val),782,r.centery-14,20,MUTED if disabled else MINT,"bold",True)
         if self.tab==1:
             # Render a live sample of the same scaling and density options as the game.
-            scale = pg.transform.scale if self.prefs.values["filter"]=="Pixel sharp" else pg.transform.smoothscale
-            scale(sample,(916,151),s.subsurface(143,345,916,151))
+            sample = self.art.frame.subsurface(212,82,264,44)
+            hd.backdrop(s.subsurface(143,345,916,151),sample,self.prefs.scale)
             pg.draw.rect(s,LINE,(143,345,916,151),1)
         current = ROWS[self.tab][self.row][0]
         tip = HELP.get(current,"Enter changes a key. Choose A to Z except R. Duplicate keys swap.")

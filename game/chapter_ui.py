@@ -1,7 +1,10 @@
 """Field HUD, illustrated map and chapter cards. Coordinates use the 1200x675 canvas."""
 from functools import lru_cache
 import math
+from pathlib import Path
+import sys
 import pygame as pg
+import hd
 
 from frostfall import BEACONS, GUIDE, CHESTS, LOCKS, NAMES as WINTER_NAMES, route
 from realm_data import NAMES, COLORS, GUIDES, ENEMIES, TITLES, ENDINGS
@@ -17,8 +20,15 @@ MUTED = "#becee4"
 RED = "#ff8877"
 
 
-@lru_cache(maxsize=72)
+WEB_FONTS = {"title":"PlayfairDisplaySemibold.ttf", "bold":"Inter-SemiBold.otf",
+             "body":"Inter-Regular.otf"}
+
+
+@lru_cache(maxsize=128)
 def font(size, style):
+    if sys.platform=="emscripten":
+        path = Path(__file__).parent/"fonts"/WEB_FONTS[style]
+        return pg.font.Font(str(path),size)
     names = "georgia,notoserif,dejavuserif" if style=="title" else "segoeui,roboto,dejavusans"
     if pg.font.match_font(names):
         return pg.font.SysFont(names,size,style!="body")
@@ -29,6 +39,10 @@ def font(size, style):
 
 
 def text(s, msg, x, y, size=18, color=PAPER, style="body", center=False):
+    if isinstance(s,hd.Canvas):
+        w,h = font(size,style).size(msg)
+        s.label(msg,pg.Rect(x-w//2 if center else x,y,w,h),size,style,color)
+        return
     label = font(size,style).render(msg, True, color)
     s.blit(label,(x-label.get_width()//2 if center else x,y))
 
@@ -43,10 +57,20 @@ def plate(s, x, y, w, h, edge=LINE, fill=INK):
     pg.draw.rect(s, edge, (x,y,w,h), 1, border_radius=10)
 
 
-def veil(s):
-    shadow = pg.Surface(s.get_size())
-    shadow.fill("#0a1028")
-    shadow.set_alpha(168)
+def veil(s, *, over_ui=False):
+    tint = (10,16,40,168)
+    if isinstance(s,hd.Canvas):
+        if not over_ui and not s.labels:
+            # Only a deferred scene is underneath. Fill the empty UI layer
+            # instead of allocating and blending a screen-sized shadow.
+            s.fill(tint)
+            return
+        # Labels beneath a modal must stay below its dimmer and controls.
+        s.paint_labels(s)
+        shadow = pg.Surface(s.get_size(),pg.SRCALPHA,32,s.get_masks())
+    else:
+        shadow = pg.Surface(s.get_size(),pg.SRCALPHA)
+    shadow.fill(tint)
     s.blit(shadow,(0,0))
 
 
@@ -67,7 +91,7 @@ def map_base(art, lit, won):
     pg.draw.circle(sky,"#fff6c4",(159,56),20)
     sky.blit(art.ground,(0,0))
     world.blit(sky,(0,0))
-    return pg.transform.smoothscale(world,(1000,400))
+    return world
 
 
 def small(s,msg,x,y,color=MUTED,size=16):
@@ -250,8 +274,17 @@ def field_hud(s,q,people,foes,buttons):
     controls(s,617,items,buttons)
 
 
+@lru_cache(maxsize=1)
+def _atlas_sheet():
+    # Built by build_atlas.py so opening the browser map doesn't construct
+    # every realm and evict the player's current terrain from the cache.
+    return pg.image.load(str(Path(__file__).with_name("atlas.png"))).convert()
+
+
 @lru_cache(maxsize=8)
 def panorama(level):
+    if sys.platform=="emscripten":
+        return _atlas_sheet().subsurface(0,(level-1)*201,480,201)
     frame = pg.Surface((480,270))
     if level==1:
         from main import landscape
@@ -263,11 +296,21 @@ def panorama(level):
         FrostArt().draw(frame,(150,0),1,set(),False)
     else:
         terrain(level).draw(frame,(470,0),1,False)
-    return pg.transform.smoothscale(frame.subsurface((0,0,480,201)),(260,109))
+    return frame.subsurface((0,0,480,201))
 
 
 def atlas_rect(n):
     return pg.Rect(48+280*((n-1)%4),118+207*((n-1)//4),264,188)
+
+
+def dim_preview(s,rect,alpha):
+    if isinstance(s,hd.Canvas):
+        s.fill((*pg.Color(INK)[:3],alpha),rect)
+    else:
+        shade = pg.Surface(rect.size)
+        shade.fill(INK)
+        shade.set_alpha(alpha)
+        s.blit(shade,rect)
 
 
 def atlas(s,q,chosen,buttons):
@@ -288,12 +331,10 @@ def atlas(s,q,chosen,buttons):
         locked = n>available
         c = COLORS[n-1] if not locked else MUTED
         plate(s,*r,GOLD if active else LINE,PANEL if active else INK)
-        s.blit(panorama(n),(r.x+2,r.y+2))
+        frame = pg.Rect(r.x+2,r.y+2,260,109)
+        hd.backdrop(s.subsurface(frame),panorama(n),pg.transform.smoothscale)
         if locked:
-            shade = pg.Surface((260,109))
-            shade.fill(INK)
-            shade.set_alpha(140)
-            s.blit(shade,(r.x+2,r.y+2))
+            dim_preview(s,frame,140)
         tag = "HERE" if current else "LOCKED" if locked else "CLEARED" if cleared(q,n) else "OPEN"
         pg.draw.rect(s,INK,(r.x+11,r.y+12,91,25),border_radius=4)
         center(s,tag,r.x+56,r.y+15,13,c)
@@ -333,18 +374,13 @@ def realm_map(s,q,area):
         stamp = (frozenset(r.lit),3 in p.defeated)
         if getattr(r,"map_stamp",None)!=stamp:
             r.map_stamp = stamp
-            r.map_image = pg.transform.smoothscale(map_base(r.background,r.lit,stamp[1]),(765,306))
+            r.map_image = map_base(r.background,r.lit,stamp[1])
         picture = r.map_image
-        width,height = 1600,640
     else:
-        if not hasattr(r,"map_image"):
-            r.map_image = pg.transform.smoothscale(terrain(n).world,(765,419))
-        picture = r.map_image
-        width,height = 1680,920
+        picture = terrain(n).world
+    width,height = picture.get_size()
     bounds = picture.get_rect().fit(area)
-    if bounds.size != picture.get_size():
-        picture = pg.transform.smoothscale(picture,bounds.size)
-    s.blit(picture,bounds)
+    hd.backdrop(s.subsurface(bounds),picture,pg.transform.smoothscale)
     pg.draw.rect(s,LINE,bounds,2)
     def point(pos):
         return pg.Vector2(bounds.left+pos[0]*bounds.w/width,bounds.top+pos[1]*bounds.h/height)
@@ -374,6 +410,9 @@ def realm_map(s,q,area):
     pg.draw.circle(s,INK,(x,y),10)
     center(s,"!",x,y-11,16,c)
     x,y = point(r.pos)
+    if isinstance(s,hd.Canvas):
+        # Keep nearby map symbols behind Pip's position marker.
+        s.paint_labels(s,pg.Rect(x-12,y-12,24,24))
     pg.draw.circle(s,INK,(x,y),12)
     pg.draw.circle(s,"white",(x,y),9,5)
     return bounds
@@ -495,8 +534,9 @@ def ending(s, chapter, t, error, travel_key,buttons):
     veil(s)
     c = COLORS[chapter-1]
     plate(s,185,42,830,585,c)
-    image = pg.transform.scale(panorama(chapter),(814,342))
-    s.blit(image,(193,50),(0,0,814,159))
+    image = panorama(chapter)
+    skyline = image.subsurface(0,0,image.get_width(),round(image.get_height()*159/342))
+    hd.backdrop(s.subsurface(193,50,814,159),skyline)
     for j in range(32):
         diamond(s,206+int((j*199+math.sin(t+j)*8)%784),60+int((j*81-t*16)%140),j%3+1,GOLD)
     s.fill(c,(194,207,812,2))

@@ -157,8 +157,10 @@ class Frostfall:
             self.pos.x += step.x
         if traversable(self.pos.x, y+step.y, opened):
             self.pos.y += step.y
-        if not self.trail or self.pos.distance_to(self.trail[-1]) > 10:
-            self.trail.append(self.pos.copy())
+
+    def footprint(self,delta,foot):
+        forward = delta.normalize()
+        self.trail.append(self.pos-forward*10+forward.rotate(90)*foot*3)
 
     def target(self, q):
         p = q.patrol
@@ -245,7 +247,7 @@ class Frostfall:
             return "Winter King", FOES[3][0]
         return None
 
-    def draw(self, q, t, moving, left):
+    def draw(self, q, t, actor):
         if self.background is None:
             from frost_art import FrostArt
             self.background = FrostArt()
@@ -257,9 +259,9 @@ class Frostfall:
         self.camera = (cx,cy)
         won = 3 in p.defeated
         self.background.draw(s, self.camera, t, self.lit, won)
-        for j, (x,y) in enumerate(self.trail):
+        for x,y in self.trail:
             if not 455<x<620:
-                pg.draw.ellipse(s, "#88a5c3", (x-cx-2,y-cy+(j%2)*4,5,3))
+                pg.draw.ellipse(s, "#88a5c3", (x-cx-2,y-cy-1,5,3))
         objects = [(GUIDE, "owl", 0), (self.pos, "hero", 0)]
         objects.extend((spot,"beacon",i) for i,spot in enumerate(BEACONS))
         objects.extend((spot,"chest",i) for i,spot in enumerate(CHESTS))
@@ -270,11 +272,9 @@ class Frostfall:
                 continue
             pg.draw.ellipse(s, "#6d86a8", (x-16,y-5,32,8))
             if kind=="hero":
-                hero = pg.transform.flip(p.hero,left,False)
-                bob = int(abs(math.sin(t*12))*3) if moving else 0
-                s.blit(hero, (x-16,y-48-bob))
-                pg.draw.circle(s, "#ff7495", (x-8,y-37-bob), 3)
-                pg.draw.circle(s, "#fff3a9", (x-8,y-37-bob), 1)
+                pin = actor.draw(s,x,y)
+                pg.draw.circle(s, "#ff7495", pin, 3)
+                pg.draw.circle(s, "#fff3a9", pin, 1)
             elif kind=="owl":
                 owl(s,x,y,t,self.met)
             elif kind=="beacon":

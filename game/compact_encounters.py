@@ -2,6 +2,7 @@
 import pygame as pg
 
 import chapter_ui as ui
+import hd
 from battle_art import battle_scene
 from chapter_ui import GOLD, INK, LINE, MINT, MUTED, PANEL, PAPER, RED
 from frostfall import LOCKS, NAMES as WINTER_NAMES
@@ -136,7 +137,7 @@ def _battle(panel, q, main, controls):
 
     scene = battle_scene(p,q.prefs.density)
     frame = scene.get_rect().fit(pg.Rect(x,y+54,w,h-172))
-    panel.surface.blit(pg.transform.scale(scene,frame.size),frame)
+    hd.backdrop(panel.surface.subsurface(frame),scene)
     phase = "Phase II" if p.enraged else f"Level {p.level}"
     attack = "Heavy strike" if p.heavy else "Next strike"
     panel.label((x,main.bottom-118,w,40),f"{phase}    /    Turn {p.turn}    /    {attack}   {p.incoming}",

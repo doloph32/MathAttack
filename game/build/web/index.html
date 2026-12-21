@@ -160,6 +160,65 @@ config = {
     fb_height : "720"
 }
 
+// Composite the original small surfaces in Canvas 2D. SDL still owns the
+// display and input, but no full-resolution framebuffer crosses from WASM.
+window.briarbellFrame = (() => {
+    const layers = []
+    const labels = []
+
+    function upload(cache, i, [address, stride, w, h, opaque, x, y, width, height, smooth]) {
+        let layer = cache[i]
+        if (!layer || layer.image.width !== w || layer.image.height !== h) {
+            const image = document.createElement("canvas")
+            image.width = w
+            image.height = h
+            const ctx = image.getContext("2d")
+            const pixels = ctx.createImageData(w, h)
+            layer = cache[i] = {image, ctx, pixels, data: new Uint32Array(pixels.data.buffer)}
+        }
+        // Read the current heap each time, since WebAssembly memory can grow.
+        // Subsurfaces can have a wider row stride than the visible crop.
+        const source = window.python.HEAPU32
+        const start = address >>> 2
+        if (!opaque && stride === w) {
+            layer.data.set(source.subarray(start, start + w*h))
+        } else {
+            for (let row = 0; row < h; ++row) {
+                const offset = start + row*stride
+                if (opaque) {
+                    for (let col = 0; col < w; ++col) {
+                        layer.data[row*w + col] = source[offset + col] | 0xff000000
+                    }
+                } else {
+                    layer.data.set(source.subarray(offset, offset + w), row*w)
+                }
+            }
+        }
+        layer.ctx.putImageData(layer.pixels, 0, 0)
+        Object.assign(layer, {x,y,width,height,smooth})
+    }
+
+    function draw(ctx, layer) {
+        ctx.imageSmoothingEnabled = layer.smooth
+        ctx.drawImage(layer.image, layer.x, layer.y, layer.width, layer.height)
+    }
+
+    return function(frame) {
+        const ctx = window.canvas.getContext("2d")
+        if (!ctx || !window.python?.HEAPU32) return false
+        const [images, text] = JSON.parse(frame)
+        layers.length = images.length
+        images.forEach((image,i) => upload(layers,i,image))
+        if (text !== null) {
+            labels.length = text.length
+            text.forEach((image,i) => upload(labels,i,image))
+        }
+        for (const layer of layers) draw(ctx,layer)
+        for (const layer of labels) draw(ctx,layer)
+        return true
+    }
+})()
+
 // Pygbag waits for a gesture before starting Python. Request fullscreen
 // during that gesture, while the browser still grants user activation.
 window.desktopFullscreen = !!document.fullscreenEnabled &&

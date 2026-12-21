@@ -2,6 +2,7 @@
 import pygame as pg
 
 import chapter_ui as ui
+import hd
 
 
 def canvas_size(size, touch=False):
@@ -21,7 +22,7 @@ def cover(source, target, focus=None, scale=pg.transform.scale):
     crop = target.get_rect().fit(bounds)
     crop.center = focus if focus is not None else bounds.center
     crop.clamp_ip(bounds)
-    scale(source.subsurface(crop),target.get_size(),target)
+    hd.backdrop(target,source.subsurface(crop),scale)
     return crop
 
 
@@ -80,15 +81,18 @@ class Panel:
                 size -= 1
         y = box.centery-height*len(rows)//2
         for row in rows:
-            image = font.render(row,True,color)
-            if image.get_width()>box.w or image.get_height()>box.h:
-                image = pg.transform.smoothscale(image,image.get_rect().fit(box).size)
-            dest = image.get_rect(center=(box.centerx,y+height//2))
+            dest = pg.Rect((0,0),font.size(row))
+            dest.center = box.centerx,y+height//2
             if align=="left":
                 dest.left = box.left
             elif align=="right":
                 dest.right = box.right
-            self.surface.blit(image,dest)
+            if dest.w>box.w or dest.h>box.h:
+                image = font.render(row,True,color)
+                dest = dest.fit(box)
+                self.surface.blit(pg.transform.smoothscale(image,dest.size),dest)
+            else:
+                ui.text(self.surface,row,dest.x,dest.y,size,color,style)
             y += height
 
     def button(self,rect,label,action,*,accent=ui.PAPER,active=False,size=22,enabled=True):

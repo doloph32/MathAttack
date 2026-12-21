@@ -138,7 +138,6 @@ class Travel:
         self.pos = pg.Vector2()
         self.collected = set()
         self.caches = [(72,118),(145,198),(240,143),(333,115),(403,204)]
-        self.hero = figure(4)
 
     def speed(self):
         return 1.3 if "Trail boots" in self.bag else 1
@@ -231,9 +230,9 @@ class Travel:
                 else:
                     self.note = "Already well fed." if item=="Honey loaf" else "Use with 4 in battle." if stack else "Equipped automatically."
 
-    def draw(self,q,village,t,moving,left):
+    def draw(self,q,village,t,actor):
         if not self.place:
-            s = village.draw(q,t,moving,left)
+            s = village.draw(q,t,actor)
             for x in HOUSES:
                 a = x-round(village.cam)+240
                 pg.draw.polygon(s,"#ffe984",[(a-5,110),(a+5,110),(a,116)])
@@ -248,8 +247,7 @@ class Travel:
                     pg.draw.rect(s,"#fff5bb",(x-1,h-4,2,8))
         x,y = self.pos
         pg.draw.ellipse(s,"#543840",(x-14,y-4,28,8))
-        actor = pg.transform.flip(self.hero,left,False)
-        s.blit(actor,(x-16,y-48-(int(abs(math.sin(t*10))*3) if moving else 0)))
+        actor.draw(s,x,y)
         return s
 
     def draw_menu(self,canvas,q,buttons):
