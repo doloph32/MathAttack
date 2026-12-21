@@ -4,7 +4,7 @@ import pygame as pg
 from chapter_ui import text, font, diamond, plate, veil, INK, GOLD, MINT, PAPER, MUTED, LINE
 from chimes import Chimes
 from menu_music import MenuMusic
-from preferences import ACTIONS, CHOICES, DEFAULT_KEYS, available_sizes
+from preferences import ACTIONS, CHOICES, DEFAULT_KEYS, available_sizes, mobile_display
 from title_art import TitleArt
 from realm_data import NAMES as REALMS
 from realms import unlocked
@@ -220,6 +220,9 @@ class Title:
                 self.capture = True
             return
         v = self.prefs.values
+        if name in ("width","fullscreen") and mobile_display():
+            self.message = "Your device controls the display size."
+            return
         if name=="width" and v["fullscreen"]:
             self.message = "Choose Windowed to change the window size."
             return

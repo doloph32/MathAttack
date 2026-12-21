@@ -281,7 +281,8 @@ class Realm:
         p = q.patrol
         cx = max(0,min(1200,round(self.pos.x)-240))
         cy = max(0,min(650,round(self.pos.y)-158))
-        terrain(self.level).draw(s,(cx,cy),t,3 in p.defeated)
+        self.camera = (cx,cy)
+        terrain(self.level).draw(s,self.camera,t,3 in p.defeated)
         way = self.waypoints(q)
         last = self.pos
         for point in way[:5]:

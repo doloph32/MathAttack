@@ -225,5 +225,6 @@ class TitleArt:
             if sin(t*2+j*.5)>0:
                 _halo(s,x,y,6,(96,56,15))
                 s.fill("#ffdc88",(x,y,1,1))
-        pg.transform.scale(s,canvas.get_size(),canvas)
+        if canvas is not None:
+            pg.transform.scale(s,canvas.get_size(),canvas)
 

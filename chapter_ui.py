@@ -17,9 +17,15 @@ MUTED = "#becee4"
 RED = "#ff8877"
 
 
-@lru_cache(maxsize=24)
+@lru_cache(maxsize=72)
 def font(size, style):
-    return pg.font.SysFont("georgia" if style=="title" else "segoeui", size, style!="body")
+    names = "georgia,notoserif,dejavuserif" if style=="title" else "segoeui,roboto,dejavusans"
+    if pg.font.match_font(names):
+        return pg.font.SysFont(names,size,style!="body")
+    # The built-in font has a smaller em square than the platform fonts.
+    fallback = pg.font.Font(None,round(size*1.45))
+    fallback.set_bold(style!="body")
+    return fallback
 
 
 def text(s, msg, x, y, size=18, color=PAPER, style="body", center=False):
@@ -132,19 +138,64 @@ def prompt(s,msg,key,buttons):
 
 def compass(s,pos,dest,title,kind,color):
     plate(s,837,16,344,78)
-    pg.draw.circle(s,LINE,(881,55),24,1)
+    compass_arrow(s,(881,55),pg.Vector2(dest)-pos,color)
+    small(s,kind.upper(),923,25,color,15)
+    text(s,title,922,48,21,PAPER,"title")
+
+
+def compass_arrow(s,center,delta,color):
+    mid = pg.Vector2(center)
+    pg.draw.circle(s,LINE,center,24,1)
     for dx,dy in [(0,23),(0,-23),(-23,0),(23,0)]:
-        diamond(s,881+dx,55+dy,3,color)
-    delta = pg.Vector2(dest)-pos
+        diamond(s,mid.x+dx,mid.y+dy,3,color)
     if delta.length()>17:
         v = delta.normalize()
         normal = v.rotate(90)
-        mid = pg.Vector2(881,55)
         pg.draw.polygon(s,color,[mid+v*17,mid-v*10+normal*10,mid-v*5,mid-v*10-normal*10])
     else:
-        diamond(s,881,55,8,color)
-    small(s,kind.upper(),923,25,color,15)
-    text(s,title,922,48,21,PAPER,"title")
+        diamond(s,*center,8,color)
+
+
+def field_action(q,foes):
+    tr,p = q.travel,q.patrol
+    if p.level==1:
+        action = tr.target(q)
+        if not action and not tr.place:
+            near = q.nearby()
+            if near:
+                action = "Battle   /   "+foes[p.nearest(q.pos)][1] if near[1]==5 else near[2]
+        return action
+    target = q.region.target(q)
+    if target:
+        action,i = target
+        return action+"   /   "+p.roster[i][1] if action=="Battle" else action
+
+
+def guidance(q,people):
+    """Return the guide caption, objective and optional compass destination."""
+    n,r = q.patrol.level,q.region
+    if n==1 and q.travel.place:
+        from travel import STOCK, WEST
+        place = q.travel.place
+        hint = ("Shop north   /   Exit south" if place in STOCK else
+                "Head east to return" if place==WEST else "Head west to return")
+        return "Local guide",hint,None
+    if cleared(q,n):
+        return f"Level {n} complete","Choose a realm" if n==8 else NAMES[n]+" open",None
+    if n==1:
+        i = q.focus
+        name,pt,_,title,*_ = people[i]
+        missing = q.missing(i)
+        dest = min(missing,key=q.pos.distance_to) if missing else pt
+        kind = "Complete" if i in q.done else f"{len(missing)} to find" if missing else f"Talk to {name}"
+        return kind,title,dest
+    if n==2:
+        title,dest = r.objective(q)
+        waypoint,crossing = route(r.pos,dest)
+        category = "Light beacon" if dest in BEACONS else "Defeat"
+        return "Via "+crossing if crossing else category,title,waypoint
+    kind,name,_ = r.objective(q)
+    return kind,name,r.waypoints(q)[0]
 
 
 def field_hud(s,q,people,foes,buttons):
@@ -166,49 +217,22 @@ def field_hud(s,q,people,foes,buttons):
     buttons.append((pg.Rect(643,16,145,52),"F1"))
     keycap(s,"F1",657,28,c)
     small(s,"Realms",704,30,c,17)
-    action = None
-    if n==1:
-        action = tr.target(q)
-        if not action and not tr.place:
-            near = q.nearby()
-            if near:
-                action = "Battle   /   "+foes[p.nearest(q.pos)][1] if near[1]==5 else near[2]
-    else:
-        target = r.target(q)
-        if target:
-            action,i = target
-            if action=="Battle":
-                action += "   /   "+p.roster[i][1]
+    action = field_action(q,foes)
     if action:
         prompt(s,action,keys["E"],buttons)
-    if n==1 and tr.place:
-        from travel import STOCK, WEST
-        plate(s,837,16,344,78)
-        small(s,"LOCAL GUIDE",861,26,c,15)
-        hint = ("Shop north   /   Exit south" if tr.place in STOCK else
-                "Head east to return" if tr.place==WEST else "Head west to return")
-        text(s,hint,861,48,20,PAPER,"title")
-    elif cleared(q,n):
-        plate(s,837,16,344,78,c)
-        small(s,f"LEVEL {n} COMPLETE",861,26,c,15)
-        buttons.append((pg.Rect(837,16,344,78),"F1"))
-        next_hint = "F1    Choose a realm" if n==8 else "F1    "+NAMES[n]+" open"
-        text(s,next_hint,861,48,19,PAPER,"title")
-    elif n==1:
-        i = q.focus
-        name,pt,_,title,*_ = people[i]
-        missing = q.missing(i)
-        dest = min(missing,key=q.pos.distance_to) if missing else pt
-        kind = "Complete" if i in q.done else f"{len(missing)} to find" if missing else f"Talk to {name}"
-        compass(s,q.pos,dest,title,kind,c)
-    elif n==2:
-        title,dest = r.objective(q)
-        waypoint,crossing = route(r.pos,dest)
-        category = "Light beacon" if dest in BEACONS else "Defeat"
-        compass(s,r.pos,waypoint,title,"Via "+crossing if crossing else category,c)
+    kind,title,dest = guidance(q,people)
+    if dest is None:
+        complete = not (n==1 and tr.place)
+        plate(s,837,16,344,78,c if complete else LINE)
+        small(s,kind.upper(),861,26,c,15)
+        if complete:
+            buttons.append((pg.Rect(837,16,344,78),"F1"))
+            title = "F1    "+title
+        text(s,title,861,48,19 if complete else 20,PAPER,"title")
     else:
-        kind,name,_ = r.objective(q)
-        compass(s,r.pos,r.waypoints(q)[0],name,kind+"    /    Tab to track",c)
+        if n>=3:
+            kind += "    /    Tab to track"
+        compass(s,q.pos if n==1 else r.pos,dest,title,kind,c)
     plate(s,19,604,1162,54)
     if q.timer>0:
         # Keep the toolbar active even when the guide is speaking.
@@ -278,6 +302,12 @@ def atlas(s,q,chosen,buttons):
         small(s,TITLES[n-1],r.x+51,r.y+154,c,15)
         if active:
             pg.draw.rect(s,GOLD,r.inflate(6,6),3,10)
+    center(s,atlas_description(q,chosen),600,540,19,COLORS[chosen-1])
+    controls(s,607,[("Arrows","Choose"),("Enter","Travel"),("F1","Close"),("Esc","Back")],buttons)
+
+
+def atlas_description(q,chosen):
+    available = unlocked(q)
     if chosen>available:
         msg = "Complete "+NAMES[chosen-2]+" to unlock "+NAMES[chosen-1]+"."
     elif chosen==1:
@@ -288,8 +318,77 @@ def atlas(s,q,chosen,buttons):
         goal = "Light the three watchfires" if chosen==2 else GUIDES[chosen][2]
         boss = "Winter King" if chosen==2 else ENEMIES[chosen][-1][0]
         msg = goal.rstrip(".")+".    /    Boss    "+boss
-    center(s,msg,600,540,19,COLORS[chosen-1])
-    controls(s,607,[("Arrows","Choose"),("Enter","Travel"),("F1","Close"),("Esc","Back")],buttons)
+    return msg
+
+
+def realm_map(s,q,area):
+    """Fit terrain into the map area, then draw legible markers at UI resolution."""
+    r,p = q.region,q.patrol
+    n = p.level
+    c = COLORS[n-1]
+    winter = n==2
+    sites = BEACONS if winter else r.sites
+    chests = CHESTS if winter else r.chests
+    if winter:
+        stamp = (frozenset(r.lit),3 in p.defeated)
+        if getattr(r,"map_stamp",None)!=stamp:
+            r.map_stamp = stamp
+            r.map_image = pg.transform.smoothscale(map_base(r.background,r.lit,stamp[1]),(765,306))
+        picture = r.map_image
+        width,height = 1600,640
+    else:
+        if not hasattr(r,"map_image"):
+            r.map_image = pg.transform.smoothscale(terrain(n).world,(765,419))
+        picture = r.map_image
+        width,height = 1680,920
+    bounds = picture.get_rect().fit(area)
+    if bounds.size != picture.get_size():
+        picture = pg.transform.smoothscale(picture,bounds.size)
+    s.blit(picture,bounds)
+    pg.draw.rect(s,LINE,bounds,2)
+    def point(pos):
+        return pg.Vector2(bounds.left+pos[0]*bounds.w/width,bounds.top+pos[1]*bounds.h/height)
+    if not winter:
+        pts = [point(r.pos)]+[point(pt) for pt in r.waypoints(q)]
+        if len(pts)>1:
+            pg.draw.lines(s,INK,False,pts,5)
+            pg.draw.lines(s,GOLD,False,pts,2)
+        x,y = point(r.gate)
+        pg.draw.rect(s,MINT if len(r.lit)==3 else RED,(x-6,y-16,12,32))
+    for i,pt in enumerate(sites):
+        x,y = point(pt)
+        diamond(s,x,y,15,INK)
+        diamond(s,x,y,11,GOLD if i in r.lit else MINT)
+        center(s,str(i+1),x,y-9,13,INK)
+    for i,(pos,*_) in enumerate(p.roster):
+        if i not in p.defeated:
+            x,y = point(pos)
+            pg.draw.circle(s,INK,(x,y),11)
+            center(s,"\u00d7",x,y-14,21,RED)
+    for i,pos in enumerate(chests):
+        if i not in r.treasures:
+            x,y = point(pos)
+            pg.draw.rect(s,INK,(x-9,y-7,18,14))
+            pg.draw.rect(s,GOLD,(x-6,y-4,12,8))
+    x,y = point(GUIDE if winter else r.npc)
+    pg.draw.circle(s,INK,(x,y),10)
+    center(s,"!",x,y-11,16,c)
+    x,y = point(r.pos)
+    pg.draw.circle(s,INK,(x,y),12)
+    pg.draw.circle(s,"white",(x,y),9,5)
+    return bounds
+
+
+def landmark(q,i):
+    r,p = q.region,q.patrol
+    names = WINTER_NAMES if p.level==2 else r.names
+    title = f"{i+1}    {names[i]}" if i<3 else "Final guardian"
+    done = i in r.lit if i<3 else i in p.defeated
+    status = "Restored" if i<3 else "Defeated"
+    if not done:
+        status = "Solve the rune" if i in p.defeated else "Defeat "+p.roster[i][1]
+    color = MINT if done else GOLD if getattr(r,"tracked",None)==i else PAPER
+    return title,status,color
 
 
 def journal(s,q,people,groups,buttons):
@@ -316,66 +415,14 @@ def journal(s,q,people,groups,buttons):
             progress(s,982,y+62,len(groups[i])-len(q.missing(i)),len(groups[i]),c,116)
     else:
         r = q.region
-        winter = n==2
-        sites = BEACONS if winter else r.sites
-        chests = CHESTS if winter else r.chests
-        names = WINTER_NAMES if winter else r.names
         small(s,f"{len(r.treasures)} / 3  chests       {len(r.lit)} / 3  seals       {len(p.defeated)} / 4  foes",768,73,c,17)
-        if winter:
-            stamp = (frozenset(r.lit),3 in p.defeated)
-            if getattr(r,"map_stamp",None)!=stamp:
-                r.map_stamp = stamp
-                r.map_image = pg.transform.smoothscale(map_base(r.background,r.lit,stamp[1]),(765,306))
-            picture = r.map_image
-            width,height = 1600,640
-        else:
-            if not hasattr(r,"map_image"):
-                r.map_image = pg.transform.smoothscale(terrain(n).world,(765,419))
-            picture = r.map_image
-            width,height = 1680,920
-        bounds = picture.get_rect(center=(452,337))
-        s.blit(picture,bounds)
-        pg.draw.rect(s,LINE,bounds,2)
-        def point(pos):
-            return pg.Vector2(bounds.left+pos[0]*bounds.w/width,bounds.top+pos[1]*bounds.h/height)
-        if not winter:
-            pts = [point(r.pos)]+[point(pt) for pt in r.waypoints(q)]
-            if len(pts)>1:
-                pg.draw.lines(s,INK,False,pts,5)
-                pg.draw.lines(s,GOLD,False,pts,2)
-            x,y = point(r.gate)
-            pg.draw.rect(s,MINT if len(r.lit)==3 else RED,(x-6,y-16,12,32))
-        for i,pt in enumerate(sites):
-            x,y = point(pt)
-            diamond(s,x,y,15,INK)
-            diamond(s,x,y,11,GOLD if i in r.lit else MINT)
-            center(s,str(i+1),x,y-9,13,INK)
-        for i,(pos,*_) in enumerate(p.roster):
-            if i not in p.defeated:
-                x,y = point(pos)
-                pg.draw.circle(s,INK,(x,y),11)
-                center(s,"\u00d7",x,y-14,21,RED)
-        for i,pos in enumerate(chests):
-            if i not in r.treasures:
-                x,y = point(pos)
-                pg.draw.rect(s,INK,(x-9,y-7,18,14))
-                pg.draw.rect(s,GOLD,(x-6,y-4,12,8))
-        x,y = point(GUIDE if winter else r.npc)
-        pg.draw.circle(s,INK,(x,y),10)
-        center(s,"!",x,y-11,16,c)
-        x,y = point(r.pos)
-        pg.draw.circle(s,INK,(x,y),12)
-        pg.draw.circle(s,"white",(x,y),9,5)
+        realm_map(s,q,pg.Rect(70,128,765,419))
         for i in range(4):
             y = 130+82*i
-            if not winter and i<3 and i not in r.lit:
+            if n!=2 and i<3 and i not in r.lit:
                 buttons.append((pg.Rect(852,y,250,70),("track",i)))
-            done = i in r.lit if i<3 else i in p.defeated
-            status = "Restored" if i<3 else "Defeated"
-            if not done:
-                status = "Solve the rune" if i in p.defeated else "Defeat "+p.roster[i][1]
-            color = MINT if done else GOLD if getattr(r,"tracked",None)==i else PAPER
-            text(s,(str(i+1)+"    "+names[i]) if i<3 else "Final guardian",858,y,20,color,"title")
+            title,status,color = landmark(q,i)
+            text(s,title,858,y,20,color,"title")
             small(s,status,859,y+31,MUTED,15)
             s.fill(LINE,(859,y+64,245,1))
         small(s,"Gate open" if len(r.lit)==3 else "Gate sealed",859,464,c,18)

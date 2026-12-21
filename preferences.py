@@ -1,6 +1,7 @@
 ﻿"""User preferences live beside the checkpoint and survive a new adventure."""
 import json
 import os
+import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 import pygame as pg
@@ -125,24 +126,29 @@ def available_sizes():
     return [s for s in SIZES if s[0]<=dw and s[1]+48<=dh] or [SIZES[0]]
 
 
+def mobile_display():
+    return sys.platform in ("android","ios") or pg.display.get_driver() in ("android","uikit")
+
+
 def set_video(prefs):
     sizes = available_sizes()
     v = prefs.values
     size = min(sizes,key=lambda s: abs(s[0]-v["width"]))
     v["width"] = size[0]
-    if v["fullscreen"]:
+    if mobile_display() or v["fullscreen"]:
         return pg.display.set_mode((0,0),pg.FULLSCREEN)
-    return pg.display.set_mode(size,pg.RESIZABLE)
+    dw,dh = pg.display.get_desktop_sizes()[0]
+    return pg.display.set_mode((min(size[0],dw),min(size[1],max(1,dh-48))),pg.RESIZABLE)
 
 
-def viewport(screen):
-    return pg.Rect(0,0,1200,675).fit(screen.get_rect())
+def viewport(screen,canvas_size=(1200,675)):
+    return pg.Rect((0,0),canvas_size).fit(screen.get_rect())
 
 
-def canvas_point(screen,pos):
+def canvas_point(screen,pos,canvas_size=(1200,675),captured=False):
     """Map the pointer through the same letterbox as the renderer."""
-    rect = viewport(screen)
-    if not rect.collidepoint(pos):
+    rect = viewport(screen,canvas_size)
+    if not rect.w or not rect.h or (not captured and not rect.collidepoint(pos)):
         return (-1,-1)
-    return ((pos[0]-rect.x)*1200//rect.w, (pos[1]-rect.y)*675//rect.h)
+    return ((pos[0]-rect.x)*canvas_size[0]//rect.w, (pos[1]-rect.y)*canvas_size[1]//rect.h)
 

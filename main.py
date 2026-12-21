@@ -6,6 +6,11 @@ import chapter_ui as ui
 import checkpoint
 import realms
 import preferences
+import responsive
+import compact_title
+import compact_field
+import compact_maps
+import compact_encounters
 from title_menu import Title
 from chimes import Chimes, phrase
 import battle_art
@@ -201,6 +206,7 @@ class Adventure:
         return self.travel if self.patrol.level==1 else self.region
 
     def say(self, message):
+        self.message_template = message
         self.message, self.timer = message.format_map(self.prefs.keys), 4
 
     def missing(self, i):
@@ -384,6 +390,7 @@ class Game:
         self.chimes = self.q.chimes
         self.prefs.apply_sound(self.chimes)
         self.atlas = None
+        self.atlas_columns = 4
         self.buttons = []
         self.hover = None
         self.village = Village()
@@ -488,7 +495,7 @@ class Game:
             if k in (pg.K_ESCAPE,pg.K_F1):
                 self.atlas = None
             elif k in (pg.K_DOWN,pg.K_UP,pg.K_LEFT,pg.K_RIGHT):
-                step = {pg.K_DOWN:4,pg.K_UP:-4,pg.K_LEFT:-1,pg.K_RIGHT:1}[k]
+                step = {pg.K_DOWN:self.atlas_columns,pg.K_UP:-self.atlas_columns,pg.K_LEFT:-1,pg.K_RIGHT:1}[k]
                 self.atlas = (self.atlas-1+step)%8+1
             elif k in (pg.K_RETURN,pg.K_KP_ENTER,pg.K_SPACE,pg.K_l):
                 if self.atlas<=realms.unlocked(q):
@@ -606,13 +613,27 @@ class Game:
             self.chimes.play(76,81)
         self.t += dt
 
-    def draw(self, canvas, moving):
+    def draw(self, canvas, moving, panel=None, stick=None):
         q, t = self.q, self.t
         p, f, tr = q.patrol, q.region, q.travel
         moving = moving and not self.paused
 
         self.buttons.clear()
+        self.atlas_columns = 2 if panel and panel.tall else 4
         field = f.draw(q,t,moving,self.left) if p.level>1 else tr.draw(q,self.village,t,moving,self.left)
+        if panel:
+            panel.buttons = self.buttons
+            if not self.paused:
+                compact_field.draw(panel,self,field,stick,PEOPLE,FOES)
+            else:
+                compact_field.draw_world(panel,self,field,canvas.get_rect())
+                ui.veil(canvas)
+                if self.atlas or self.ending or self.confirm or self.journal:
+                    compact_maps.draw(panel,self,PEOPLE,GROUPS)
+                else:
+                    compact_encounters.draw(panel,self)
+            self.highlight(canvas)
+            return
         self.prefs.scale(field,canvas.get_size(),canvas)
         if self.atlas:
             ui.atlas(canvas,q,self.atlas,self.buttons)
@@ -631,6 +652,9 @@ class Game:
             ui.journal(canvas,q,PEOPLE,GROUPS,self.buttons)
         else:
             ui.field_hud(canvas,q,PEOPLE,FOES,self.buttons)
+        self.highlight(canvas)
+
+    def highlight(self,canvas):
         if self.hover:
             for rect,_ in self.buttons:
                 if rect.collidepoint(self.hover):
@@ -644,7 +668,10 @@ class Application:
         self.path = path
         self.prefs = preferences.Preferences(settings_path)
         self.prefs.load()
-        self.canvas = pg.Surface((1200,675))
+        self.touch = preferences.mobile_display()
+        self.stick = responsive.Stick()
+        self.drag_source = self.slider = None
+        self.panel = self.canvas = None
         self.title = Title(self.prefs)
         self.game = None
         self.running = True
@@ -663,6 +690,22 @@ class Application:
             self.prefs.values.update(fullscreen=False,width=960)
             self.screen = preferences.set_video(self.prefs)
             self.title.message = "That display mode isn't available. Using windowed mode."
+        self.layout()
+
+    def cancel_gestures(self):
+        self.stick.release()
+        self.drag_source = self.slider = None
+        self.title.drag = False
+        if self.game:
+            self.game.hover = None
+
+    def layout(self):
+        self.display_size = self.screen.get_size()
+        size = responsive.canvas_size(self.display_size,self.touch)
+        if not self.canvas or self.canvas.get_size()!=size:
+            self.cancel_gestures()
+            self.canvas = pg.Surface(size)
+            self.panel = None if size==(1200,675) else responsive.Panel(self.canvas)
 
     def launch(self,action):
         if action=="new":
@@ -679,16 +722,68 @@ class Application:
         if action=="continue":
             self.game.welcome()
 
+    def title_pointer(self,e,pos,source):
+        # Capture the slider until release, including drags outside the track.
+        if self.title.drag:
+            if source!=self.drag_source:
+                return
+            if self.slider:
+                pos = self.slider(pos)
+        elif self.panel:
+            target = next((a for r,a in self.panel.buttons if r.collidepoint(pos)),None)
+            if target is None:
+                return
+            if isinstance(target,int):
+                if e.type==pg.MOUSEBUTTONDOWN:
+                    return self.title.key(pg.event.Event(pg.KEYDOWN,key=target))
+                return
+            self.slider = target if callable(target) else None
+            pos = self.slider(pos) if self.slider else target
+        action = self.title.pointer(e,pos)
+        self.drag_source = source if self.title.drag else None
+        return action
+
     def event(self,e):
-        if e.type==pg.QUIT:
+        if e.type in (pg.QUIT,pg.APP_TERMINATING):
             self.running = False
             return
+        if e.type in (pg.WINDOWFOCUSLOST,pg.WINDOWMINIMIZED,pg.APP_WILLENTERBACKGROUND,
+                      pg.WINDOWSIZECHANGED,pg.WINDOWRESIZED,pg.VIDEORESIZE):
+            self.cancel_gestures()
+            if e.type==pg.APP_WILLENTERBACKGROUND and self.game:
+                self.game.save()
+            return
+        source = "mouse"
+        if e.type in (pg.FINGERDOWN,pg.FINGERMOTION,pg.FINGERUP):
+            self.touch = True
+            source = (getattr(e,"touch_id",0),e.finger_id)
+            w,h = self.screen.get_size()
+            kind = {pg.FINGERDOWN:pg.MOUSEBUTTONDOWN,pg.FINGERMOTION:pg.MOUSEMOTION,
+                    pg.FINGERUP:pg.MOUSEBUTTONUP}[e.type]
+            e = pg.event.Event(kind,pos=(int(e.x*w),int(e.y*h)),button=1)
+        elif e.type==pg.KEYDOWN:
+            if e.key==pg.K_AC_BACK:
+                e = pg.event.Event(pg.KEYDOWN,key=pg.K_ESCAPE,unicode="")
+        elif e.type in (pg.MOUSEMOTION,pg.MOUSEBUTTONDOWN,pg.MOUSEBUTTONUP):
+            # SDL may report a matching mouse press for each finger press.
+            if getattr(e,"touch",False) or getattr(e,"button",1)!=1:
+                return
+        else:
+            return
+        if e.type!=pg.KEYDOWN:
+            captured = source==self.stick.owner or source==self.drag_source
+            pos = preferences.canvas_point(self.screen,e.pos,self.canvas.get_size(),captured)
         if self.game is not None:
-            clicked = e.type==pg.MOUSEBUTTONDOWN and e.button==1
             if e.type==pg.KEYDOWN:
                 self.game.key(e)
-            elif clicked or e.type==pg.MOUSEMOTION:
-                self.game.pointer(preferences.canvas_point(self.screen,e.pos),clicked)
+            elif self.panel and not self.game.paused and self.stick.handle(source,pos,e.type):
+                return
+            elif e.type==pg.MOUSEBUTTONDOWN or (e.type==pg.MOUSEMOTION and source=="mouse"):
+                self.game.pointer(pos,e.type==pg.MOUSEBUTTONDOWN)
+                if source!="mouse":
+                    self.game.hover = None
+            if self.game.paused or not self.game.running:
+                self.stick.release()
             if not self.game.running:
                 self.game.save()
                 if self.game.error:
@@ -696,15 +791,15 @@ class Application:
                     self.game.q.say(self.game.error)
                     return
                 self.game = None
+                if self.panel:
+                    self.panel.buttons.clear()
                 self.prefs.apply_sound(self.title.chimes)
                 self.refresh()
             return
         if e.type==pg.KEYDOWN:
             action = self.title.key(e)
-        elif e.type in (pg.MOUSEMOTION,pg.MOUSEBUTTONDOWN,pg.MOUSEBUTTONUP):
-            action = self.title.pointer(e,preferences.canvas_point(self.screen,e.pos))
         else:
-            return
+            action = self.title_pointer(e,pos,source)
         if action=="quit":
             self.running = False
         elif action in ("new","continue"):
@@ -713,20 +808,33 @@ class Application:
             self.video()
 
     def frame(self,dt):
+        # pygame-ce resizes the display surface in place. Reflow at frame
+        # boundaries so the first touch activates what was actually visible.
+        if self.screen.get_size()!=self.display_size:
+            self.cancel_gestures()
+            self.layout()
+        elif self.touch and not self.panel and not self.title.drag:
+            self.layout()
         if self.game is None:
             self.title.update(dt)
-            self.title.draw(self.canvas)
+            if self.panel:
+                self.panel.buttons.clear()
+                self.title.art.draw(None,self.title.t,self.prefs.density)
+                responsive.cover(self.title.art.frame,self.canvas,(336,135))
+                compact_title.draw(self.panel,self.title)
+            else:
+                self.title.draw(self.canvas)
         else:
-            d = self.prefs.movement(pg.key.get_pressed())
+            d = self.stick.direction or self.prefs.movement(pg.key.get_pressed())
             self.game.update(d,dt)
-            self.game.draw(self.canvas,bool(d))
+            self.game.draw(self.canvas,bool(d),self.panel,self.stick)
         if self.screen.get_size()==self.canvas.get_size():
             self.screen.blit(self.canvas,(0,0))
         else:
             self.screen.fill(DARK)
-            rect = preferences.viewport(self.screen)
+            rect = preferences.viewport(self.screen,self.canvas.get_size())
             if rect.w and rect.h:
-                self.screen.blit(pg.transform.smoothscale(self.canvas,rect.size),rect)
+                pg.transform.smoothscale(self.canvas,rect.size,self.screen.subsurface(rect))
         pg.display.flip()
 
     def close(self):

@@ -367,15 +367,13 @@ def task_board(canvas,p,tasks,buttons):
         canvas.blit(tile,(x+11,529))
         label(hint,x+tile.get_width()+36,528,17)
 
-def duel(canvas,p,buttons,density=1):
-    """A single nonblocking frame. A button press always resolves immediately."""
+def battle_scene(p,density=1):
+    """Animate the arena on its native grid, independently of the controls."""
     now = pg.time.get_ticks()
     t = now/1000
     elapsed = (now-p.last_hit)/1000
     scene = (arena() if p.level==2 else vista(p.level)).copy()
     i = p.enemy
-    _,name,total,_,_ = p.roster[i]
-    threat_color = "#ff9c80" if p.heavy else GOLD
     color = "#e2ecff" if p.level==2 else LANDSCAPES[p.level][-1]
     direction = 1 if p.level in (1,2,4,8) else -1
     for n in range(round((72 if p.level==2 else 41)*density)):
@@ -406,6 +404,15 @@ def duel(canvas,p,buttons,density=1):
                 pg.draw.line(scene,IVORY,(x-36,142),(x+32,91),max(1,5-int(impact*24)))
         if not enemy and p.blocked and elapsed<.48:
             pg.draw.ellipse(scene,FROST,(145,72,37,81),2)
+    return scene
+
+
+def duel(canvas,p,buttons,density=1):
+    """A single nonblocking frame. A button press always resolves immediately."""
+    scene = battle_scene(p,density)
+    elapsed = (pg.time.get_ticks()-p.last_hit)/1000
+    _,name,total,_,_ = p.roster[p.enemy]
+    threat_color = "#ff9c80" if p.heavy else GOLD
     pg.transform.scale(scene,(1200,475),canvas.subsurface(0,0,1200,475))
 
     def text(msg,x,y,size=19,color=IVORY,serif=False,center=False):
