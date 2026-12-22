@@ -189,7 +189,7 @@ class Adventure:
         self.chimes = Chimes()
         self.patrol = Patrol()
         self.focus = 0
-        self.say("Clover   /   Pip! Help us prepare for the queen's coronation.")
+        self.say("Zul   /   Pip! Help us prepare for the queen's coronation.")
 
     @property
     def region(self):

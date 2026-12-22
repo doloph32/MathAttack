@@ -304,7 +304,7 @@ class Patrol:
         self.turn += 1
         if self.hp<=0:
             self.enemy = None
-            q.say("Clover patched you up. Press {E} to retry at full health.")
+            q.say("Zul patched you up. Press {E} to retry at full health.")
 
     def overlay(self,canvas,buttons):
         if self.page == "tasks":
