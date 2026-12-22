@@ -165,7 +165,7 @@ FOX = [" #       # ","#o#     #o#","#os#####so#","#ooooooooo#","#oo#ooo#oo#","#w
 MAGE = ["      ##    ","     #vv#   ","    #vvv##  ","   #vvvgv#  ","  #vvvvvv#  "," ##gggggg## ","#vvvvvvvvvv#"," ##pppppp## "," #w#ppp#w#  "," #wwpppww#  ","  #wwwww#   "," #vvvgvvv#  "," #pvvvvvp#  ","#vvvvvvvvv# "," ##ggggg##  ","  ##   ##   "]
 BAKER = ["  ### ###  "," #www#www# ","#wwwwwwwww#"," #aaaaaaa# "," #ttttttt# "," #p#ppp#p# "," #pspppsp# ","  #ppppp#  "," #rwwwwwr# "," #pwwgwwp# "," #rwwwwwr# ","  ##   ##  "]
 PEOPLE = [
-    ("Clover", KEEPER, BUNNY, "The silent bell", "Gather three golden bells for the coronation.", "Hear that? The royal bell sings again!"),
+    ("Zul", KEEPER, BUNNY, "The silent bell", "Gather three golden bells for the coronation.", "Hear that? The royal bell sings again!"),
     ("Fern", (431,208), FOX, "A crown of roses", "Pick three pink roses for the little queen.", "A perfect crown! Keep this blossom, Pip."),
     ("Bram", (686,168), BAKER, "The runaway loaf", "My cat Crumb ran west. Bring him back!", "Crumb! You smell of butter and adventure."),
     ("Orin", (952,202), MAGE, "Light the road", "Press {E} beside each of the three dark lanterns.", "The road is safe for the royal procession.")
